@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Travel Planner v7 - 頂部導航版</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <script type="importmap">
+      {
+        "imports": {
+          "vue": "https://unpkg.com/vue@3/dist/vue.esm-browser.js"
+        }
+      }
+    </script>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f1f5f9;
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        #app {
+            max-width: 600px;
+            margin: 0 auto;
+            background: #fff;
+            min-height: 100vh;
+            position: relative;
+            box-shadow: 0 0 20px rgba(0,0,0,0.05);
+            display: none;
+        }
+        #app.v-cloak { display: block; }
+
+        /* 1. 頁首大圖 */
+        .header-container {
+            position: relative;
+            height: 220px;
+            overflow: hidden;
+            background-color: #334155;
+        }
+
+        /* 2. 頂部黏性導航列 (Sticky Tabs) - 關鍵修改 */
+        .sticky-tabs {
+            position: -webkit-sticky; /* Safari */
+            position: sticky;
+            top: 0;
+            z-index: 100; /* 確保在最上層 */
+            background: white;
+            display: flex;
+            justify-content: space-around;
+            padding: 10px 0;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .tab-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #94a3b8; /* 預設灰色 */
+            font-size: 12px;
+            padding: 8px 12px;
+            border-radius: 8px;
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+
+        /* 選中狀態 */
+        .tab-item.active {
+            color: #0ea5e9; /* 亮藍色 */
+            background-color: #f0f9ff;
+            font-weight: bold;
+        }
+
+        .tab-item i {
+            font-size: 1.25rem; /* 20px */
+            margin-bottom: 4px;
+        }
+
+        /* 浮動新增按鈕 (FAB) */
+        .fab-btn {
+            position: fixed;
+            bottom: 30px;
+            right: 20px;
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            background: #0f172a;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3);
+            z-index: 90;
+            transition: transform 0.2s;
+        }
+        .fab-btn:active { transform: scale(0.95); }
+
+        /* 地圖容器 */
+        #map-container {
+            height: 250px;
+            width: 100%;
+            border-radius: 1rem;
+            z-index: 1;
+            background-color: #e2e8f0;
+        }
+        
+        /* Modal 通用樣式 */
+        .modal-overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+            backdrop-filter: blur(2px); z-index: 200;
+            display: flex; align-items: center; justify-content: center;
+            padding: 20px;
+        }
+        .modal-content {
+            background: white; width: 100%; max-width: 400px;
+            border-radius: 20px; padding: 24px;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+            animation: popIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .input-box {
+            width: 100%; padding: 12px; border-radius: 10px;
+            background: #f8fafc; border: 1px solid #e2e8f0;
+            margin-bottom: 12px; font-size: 14px; outline: none;
+        }
+        .input-box:focus { border-color: #0ea5e9; background: white; }
+
+        @keyframes popIn { from { transform: scale(0.95); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .animate-fade-in { animation: fadeIn 0.3s ease-out; }
+    </style>
+</head>
+<body>
+
+<div id="loading" class="fixed inset-0 flex flex-col justify-center items-center bg-white z-[99999]">
+    <i class="fas fa-spinner fa-spin text-3xl text-sky-500 mb-4"></i>
+    <p class="text-gray-400 text-sm">Loading...</p>
+</div>
+
+<div id="app" class="v-cloak">
+    
+    <div class="header-container">
+        <img :src="settings.bannerUrl || 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80'" 
+             class="w-full h-full object-cover opacity-90" alt="Banner">
+        
+        <div class="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent"></div>
+        
+        <div class="absolute bottom-4 left-5 text-white">
+            <h1 class="text-2xl font-bold shadow-black drop-shadow-md">{{ settings.tripName || '我的旅程' }}</h1>
+            <p class="text-sm opacity-90 font-mono mt-1">
+                {{ formatDate(settings.startDate) }} <i class="fas fa-arrow-right text-[10px] mx-1"></i> {{ formatDate(settings.endDate) }}
+            </p>
+        </div>
+        
+        <button @click="showSettings = true" class="absolute top-4 right-4 text-white/80 hover:text-white bg-black/30 p-2 rounded-full backdrop-blur-sm">
+            <i class="fas fa-cog"></i>
+        </button>
+    </div>
+
+    <div class="sticky-tabs">
+        <div v-for="tab in tabs" :key="tab.id" 
+             @click="switchTab(tab.id)"
+             :class="['tab-item', currentTab === tab.id ? 'active' : '']">
+            <i :class="tab.icon"></i>
+            <span>{{ tab.name }}</span>
+        </div>
+    </div>
+
+    <div class="p-5 pb-24 bg-white min-h-[500px]">
+        
+        <div v-show="currentTab === 'country'" class="animate-fade-in space-y-4">
+            <div class="bg-slate-50 p-2 rounded-2xl border border-slate-200">
+                <div id="map-container"></div>
+                <div class="px-2 py-2 flex justify-between items-center text-xs text-slate-500">
+                    <span><i class="fas fa-plane text-sky-500 mr-1"></i> 航線預覽</span>
+                    <span v-if="isMapLoading">載入中...</span>
+                </div>
+            </div>
+
+            <div class="flex justify-between items-center px-1">
+                <h3 class="font-bold text-slate-700">旅遊站點</h3>
+                <button @click="addCountry" class="text-xs bg-slate-800 text-white px-3 py-1.5 rounded-lg shadow">
+                    + 新增國家
+                </button>
+            </div>
+            
+            <div v-if="countries.length === 0" class="text-center py-8 text-slate-400 border border-dashed rounded-xl">
+                尚未新增國家
+            </div>
+
+            <div v-for="(country, index) in countries" :key="index" 
+                 class="flex justify-between items-center bg-white border border-slate-100 p-4 rounded-xl shadow-sm">
+                <span class="font-bold text-slate-700">
+                    <span class="text-slate-300 mr-3 font-mono text-sm">0{{index+1}}</span>{{ country }}
+                </span>
+                <div class="flex gap-2 text-slate-300">
+                    <button @click="moveCountry(index, -1)" :disabled="index===0" class="hover:text-sky-500 disabled:opacity-0"><i class="fas fa-chevron-up"></i></button>
+                    <button @click="moveCountry(index, 1)" :disabled="index===countries.length-1" class="hover:text-sky-500 disabled:opacity-0"><i class="fas fa-chevron-down"></i></button>
+                    <button @click="deleteCountry(index)" class="hover:text-red-400 ml-2"><i class="fas fa-trash"></i></button>
+                </div>
+            </div>
+        </div>
+
+        <div v-if="currentTab === 'itinerary'" class="animate-fade-in">
+             <div class="flex overflow-x-auto hide-scrollbar gap-2 mb-6 pb-2">
+                <div v-for="day in dateRange" :key="day.dateStr"
+                     @click="selectedDate = day.dateStr"
+                     :class="['flex-shrink-0 w-16 h-20 rounded-xl flex flex-col justify-center items-center cursor-pointer transition-all border', 
+                              selectedDate === day.dateStr ? 'bg-slate-800 text-white border-slate-800 shadow-lg' : 'bg-white text-slate-400 border-slate-200']">
+                    <span class="text-[10px] font-bold uppercase">{{ day.weekday }}</span>
+                    <span class="text-xl font-bold font-mono">{{ day.day }}</span>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between bg-sky-50 p-4 rounded-2xl mb-6 border border-sky-100">
+                <div class="flex items-center gap-3">
+                    <div class="text-3xl w-10 text-center cursor-pointer" @click="toggleWeatherIcon">
+                        <i v-if="currentWeather.type === 'sun'" class="fas fa-sun text-orange-400"></i>
+                        <i v-else-if="currentWeather.type === 'rain'" class="fas fa-cloud-showers-heavy text-blue-400"></i>
+                        <i v-else class="fas fa-snowflake text-sky-300"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-end">
+                            <input type="number" v-model="currentWeather.temp" class="bg-transparent w-12 font-bold text-2xl text-slate-700 outline-none border-b border-sky-200 focus:border-sky-500 p-0 text-center">
+                            <span class="text-slate-400 font-bold mb-1">°C</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="text-right">
+                    <div class="text-xs text-slate-400">建議穿搭</div>
+                    <div class="text-sm font-bold text-slate-600">
+                        {{ currentWeather.temp < 15 ? '厚外套/圍巾' : (currentWeather.temp > 28 ? '短袖/防曬' : '薄長袖/洋蔥式') }}
+                    </div>
+                </div>
+            </div>
+
+            <div v-if="sortedItinerary.length === 0" class="text-center py-12">
+                <p class="text-slate-300 text-sm">點擊右下角 + 新增行程</p>
+            </div>
+
+            <div class="space-y-4">
+                <div v-for="item in sortedItinerary" :key="item.id" class="relative pl-6 border-l-2 border-slate-100 ml-2">
+                    <div class="absolute -left-[9px] top-4 w-4 h-4 rounded-full border-2 border-white shadow-sm z-10" :class="getCategoryColor(item.category)"></div>
+                    
+                    <div @click="editItem(item)" class="bg-white p-4 rounded-xl shadow-sm border border-slate-100 cursor-pointer active:scale-[0.99] transition hover:shadow-md">
+                        <div class="flex justify-between items-start">
+                            <h4 class="font-bold text-slate-800">{{ item.name }}</h4>
+                            <span class="text-xs font-mono font-bold text-slate-500 bg-slate-100 px-2 py-1 rounded">{{ item.time }}</span>
+                        </div>
+                        <div class="flex items-center gap-2 mt-2">
+                             <span class="text-[10px] text-white px-2 py-0.5 rounded-full" :class="getCategoryColor(item.category)">{{ item.category }}</span>
+                             <span v-if="item.notes" class="text-xs text-slate-400 truncate"><i class="fas fa-pen ml-1 mr-1 text-[10px]"></i>{{ item.notes }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <button @click="openItineraryModal" class="fab-btn">
+                <i class="fas fa-plus"></i>
+            </button>
+        </div>
+
+        <div v-if="currentTab === 'expense'" class="animate-fade-in space-y-4">
+            <div class="bg-slate-800 p-6 rounded-2xl text-white shadow-lg text-center">
+                <p class="text-xs text-slate-400 uppercase tracking-wider">Total (TWD)</p>
+                <h2 class="text-4xl font-bold font-mono my-2">NT$ {{ totalExpenseTWD.toLocaleString() }}</h2>
+                <div class="text-xs text-slate-500 bg-slate-900/50 inline-block px-3 py-1 rounded-full">
+                    匯率: 1 {{settings.currencyCode}} ≈ {{settings.exchangeRate}} TWD
+                </div>
+            </div>
+
+            <div class="space-y-3">
+                <div v-for="exp in expenses" :key="exp.id" class="flex justify-between items-center bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+                    <div class="flex items-center gap-4">
+                        <div class="w-10 h-10 rounded-full bg-slate-50 flex items-center justify-center text-lg">
+                            {{ getCategoryIcon(exp.category) }}
+                        </div>
+                        <div>
+                            <div class="font-bold text-slate-800">{{ exp.name || exp.category }}</div>
+                            <div class="text-xs text-slate-400">{{ exp.payer }} • {{ exp.paymentMethod }}</div>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="font-bold font-mono">{{ exp.amount }}</div>
+                        <div class="text-[10px] bg-slate-100 text-slate-500 px-1 rounded inline-block">{{ exp.currency }}</div>
+                    </div>
+                    <button @click="removeExpense(exp.id)" class="text-slate-200 hover:text-red-400 ml-2"><i class="fas fa-times-circle"></i></button>
+                </div>
+            </div>
+            
+            <button @click="openExpenseModal" class="fab-btn">
+                <i class="fas fa-plus"></i>
+            </button>
+        </div>
+        
+        <div v-if="['shopping', 'info'].includes(currentTab)" class="text-center py-12 text-slate-300">
+             <i class="fas fa-rocket text-4xl mb-4"></i>
+             <p>此功能區塊準備中</p>
+        </div>
+
+    </div>
+
+    <div v-if="showItineraryModal" class="modal-overlay" @click.self="showItineraryModal = false">
+        <div class="modal-content">
+            <h3 class="text-xl font-bold mb-4">{{ editingItem.id ? '編輯行程' : '新增行程' }}</h3>
+            
+            <div class="flex gap-2 overflow-x-auto hide-scrollbar mb-4">
+                <button v-for="cat in ['景點','美食','住宿','購物','航班','其他']" :key="cat"
+                        @click="editingItem.category = cat"
+                        :class="['px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap border', editingItem.category === cat ? 'bg-sky-500 text-white border-sky-500' : 'bg-white text-slate-500 border-slate-200']">
+                    {{ cat }}
+                </button>
+            </div>
+
+            <input v-model="editingItem.name" class="input-box" placeholder="名稱 (例: 雷門)">
+            <input type="time" v-model="editingItem.time" class="input-box">
+            <textarea v-model="editingItem.notes" class="input-box h-20 resize-none" placeholder="備註..."></textarea>
+
+            <div class="flex gap-3 mt-2">
+                <button v-if="editingItem.id" @click="deleteItinerary" class="px-4 py-3 bg-red-50 text-red-400 rounded-xl font-bold"><i class="fas fa-trash"></i></button>
+                <button @click="saveItinerary" class="flex-1 py-3 bg-slate-900 text-white rounded-xl font-bold shadow-lg">儲存</button>
+            </div>
+        </div>
+    </div>
+
+    <div v-if="showExpenseModal" class="modal-overlay" @click.self="showExpenseModal = false">
+        <div class="modal-content">
+            <h3 class="text-xl font-bold mb-4">記一筆</h3>
+            
+            <div class="relative mb-3">
+                <select v-model="newExpense.category" class="input-box appearance-none font-bold text-slate-600 bg-white">
+                    <option>飲食</option><option>交通</option><option>住宿</option><option>購物</option><option>娛樂</option><option>其他</option>
+                </select>
+                <div class="absolute right-3 top-3.5 text-slate-400 pointer-events-none"><i class="fas fa-chevron-down"></i></div>
+            </div>
+
+            <input v-model="newExpense.name" class="input-box" placeholder="項目名稱">
+            
+            <div class="flex gap-2 mb-3">
+                <input type="number" v-model="newExpense.amount" class="input-box flex-1 text-lg font-bold" placeholder="0">
+                <select v-model="newExpense.currency" class="input-box w-24 text-center font-bold">
+                    <option :value="settings.currencyCode">{{ settings.currencyCode }}</option>
+                    <option value="TWD">TWD</option>
+                    <option value="USD">USD</option>
+                    <option value="JPY">JPY</option>
+                </select>
+            </div>
+
+            <div class="flex gap-2 mb-4">
+                <button v-for="m in ['現金','刷卡','Apple']" :key="m" @click="newExpense.paymentMethod = m"
+                        :class="['flex-1 py-2 text-xs font-bold rounded-lg border', newExpense.paymentMethod === m ? 'bg-slate-800 text-white border-slate-800' : 'text-slate-400 border-slate-200']">
+                    {{ m }}
+                </button>
+            </div>
+
+            <button @click="saveExpense" class="w-full py-3 bg-slate-900 text-white rounded-xl font-bold shadow-lg">確認儲存</button>
+        </div>
+    </div>
+
+    <div v-if="showSettings" class="modal-overlay" @click.self="showSettings = false">
+        <div class="modal-content">
+            <h3 class="text-lg font-bold mb-4">設定</h3>
+            <input v-model="settings.tripName" class="input-box" placeholder="旅程名稱">
+            <div class="flex gap-2 mb-2">
+                <input type="date" v-model="settings.startDate" class="input-box">
+                <input type="date" v-model="settings.endDate" class="input-box">
+            </div>
+            <label class="text-xs text-slate-400 block mb-1">主要貨幣代碼</label>
+            <input v-model="settings.currencyCode" @change="fetchExchangeRate" class="input-box uppercase" placeholder="例如: JPY">
+            <label class="text-xs text-slate-400 block mb-1">Banner 圖片連結</label>
+            <input v-model="settings.bannerUrl" class="input-box text-xs" placeholder="https://...">
+            <button @click="showSettings = false; saveToLocal()" class="w-full py-3 bg-black text-white rounded-xl font-bold mt-2">完成</button>
+        </div>
+    </div>
+
+</div>
+
+<script type="module">
+    import { createApp, ref, computed, onMounted, nextTick, watch } from 'vue';
+
+    createApp({
+        setup() {
+            const currentTab = ref('itinerary');
+            const showExpenseModal = ref(false);
+            const showItineraryModal = ref(false);
+            const showSettings = ref(false);
+            const isMapLoading = ref(false);
+            
+            const settings = ref({
+                tripName: '2026 北極光之旅',
+                bannerUrl: '',
+                startDate: '2026-02-14',
+                endDate: '2026-02-22',
+                currencyCode: 'CAD',
+                exchangeRate: 23.5
+            });
+
+            const countries = ref([]);
+            const expenses = ref([]);
+            const itinerary = ref([]);
+            const weatherData = ref({});
+            const selectedDate = ref('');
+            
+            const newExpense = ref({ category: '飲食', name: '', amount: '', currency: 'CAD', payer: '我', paymentMethod: '現金' });
+            const editingItem = ref({});
+
+            let map = null;
+            let polyline = null;
+            let markers = [];
+
+            const tabs = [
+                { id: 'country', name: '國家', icon: 'fas fa-globe-americas' },
+                { id: 'itinerary', name: '行程', icon: 'fas fa-list-ul' },
+                { id: 'expense', name: '花費', icon: 'fas fa-wallet' },
+                { id: 'shopping', name: '購物', icon: 'fas fa-shopping-bag' },
+                { id: 'info', name: '資訊', icon: 'fas fa-info-circle' }
+            ];
+
+            // Computed
+            const dateRange = computed(() => {
+                const start = new Date(settings.value.startDate);
+                const end = new Date(settings.value.endDate);
+                const list = [];
+                if (isNaN(start) || isNaN(end)) return [];
+                let temp = new Date(start);
+                while(temp <= end) {
+                    list.push({ 
+                        dateStr: temp.toISOString().split('T')[0], 
+                        day: temp.getDate(), 
+                        weekday: ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][temp.getDay()] 
+                    });
+                    temp.setDate(temp.getDate() + 1);
+                }
+                return list;
+            });
+
+            const sortedItinerary = computed(() => {
+                return itinerary.value
+                    .filter(i => i.date === selectedDate.value)
+                    .sort((a, b) => a.time.localeCompare(b.time));
+            });
+            
+            const totalExpenseTWD = computed(() => {
+                return expenses.value.reduce((sum, item) => {
+                    let rate = item.currency === settings.value.currencyCode ? settings.value.exchangeRate : 1;
+                    if(item.currency === 'TWD') rate = 1;
+                    return sum + (Number(item.amount) * rate);
+                }, 0);
+            });
+
+            const currentWeather = computed(() => {
+                if (!weatherData.value[selectedDate.value]) {
+                    weatherData.value[selectedDate.value] = { type: 'sun', temp: 20 };
+                }
+                return weatherData.value[selectedDate.value];
+            });
+
+            // Methods
+            const switchTab = async (id) => {
+                currentTab.value = id;
+                if(id === 'country') { await nextTick(); initMap(); }
+            };
+
+            const toggleWeatherIcon = () => {
+                const types = ['sun', 'rain', 'snow'];
+                const next = types[(types.indexOf(currentWeather.value.type) + 1) % types.length];
+                currentWeather.value.type = next;
+                saveToLocal();
+            };
+
+            const formatDate = (s) => s ? s.replace(/-/g, '/') : '';
+            const getCategoryIcon = (c) => ({'飲食':'🍔','交通':'🚌','住宿':'🏨','購物':'🛍️','娛樂':'🎟️'}[c] || '💸');
+            const getCategoryColor = (c) => {
+                 const map = { '景點': 'bg-green-500', '美食': 'bg-orange-400', '住宿': 'bg-purple-500', '購物': 'bg-pink-500', '航班': 'bg-blue-500' };
+                 return map[c] || 'bg-slate-400';
+            };
+
+            // Map
+            const initMap = () => {
+                if(map) { map.invalidateSize(); return; }
+                map = L.map('map-container', {zoomControl:false}).setView([20, 0], 2);
+                L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 18 }).addTo(map);
+                updateMapPath();
+            };
+
+            const getCoords = async (q) => {
+                try {
+                    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${q}`);
+                    const data = await res.json();
+                    if(data.length) return [parseFloat(data[0].lat), parseFloat(data[0].lon)];
+                } catch(e) {}
+                return null;
+            };
+
+            const updateMapPath = async () => {
+                if(!map || countries.value.length === 0) return;
+                isMapLoading.value = true;
+                if(polyline) map.removeLayer(polyline);
+                markers.forEach(m => map.removeLayer(m));
+                markers = [];
+
+                const latlngs = [];
+                for(let c of countries.value) {
+                    const coords = await getCoords(c);
+                    if(coords) {
+                        latlngs.push(coords);
+                        markers.push(L.circleMarker(coords, {radius: 6, color: '#0ea5e9', fillOpacity: 1}).addTo(map));
+                    }
+                }
+
+                if(latlngs.length > 1) {
+                    polyline = L.polyline(latlngs, {color: '#0ea5e9', weight: 2, dashArray: '5, 5'}).addTo(map);
+                    map.fitBounds(polyline.getBounds(), {padding: [50, 50]});
+                } else if(latlngs.length === 1) map.setView(latlngs[0], 5);
+                
+                isMapLoading.value = false;
+            };
+
+            // CRUD Logic
+            const openItineraryModal = () => { editingItem.value = { id: null, category: '景點', name: '', time: '12:00', notes: '', date: selectedDate.value }; showItineraryModal.value = true; };
+            const editItem = (item) => { editingItem.value = { ...item }; showItineraryModal.value = true; };
+            const saveItinerary = () => { if(editingItem.value.name) { if(editingItem.value.id) { const idx = itinerary.value.findIndex(i => i.id === editingItem.value.id); if(idx!==-1) itinerary.value[idx] = editingItem.value; } else { editingItem.value.id = Date.now(); itinerary.value.push(editingItem.value); } showItineraryModal.value = false; saveToLocal(); }};
+            const deleteItinerary = () => { itinerary.value = itinerary.value.filter(i => i.id !== editingItem.value.id); showItineraryModal.value = false; saveToLocal(); };
+            
+            const openExpenseModal = () => { newExpense.value = { category: '飲食', name: '', amount: '', currency: settings.value.currencyCode, payer: '我', paymentMethod: '現金' }; showExpenseModal.value = true; };
+            const saveExpense = () => { if(newExpense.value.amount) { expenses.value.push({ id: Date.now(), ...newExpense.value }); showExpenseModal.value = false; saveToLocal(); }};
+            const removeExpense = (id) => { expenses.value = expenses.value.filter(e => e.id !== id); saveToLocal(); };
+
+            const fetchExchangeRate = async () => {
+                try {
+                    const res = await fetch(`https://open.er-api.com/v6/latest/${settings.value.currencyCode}`);
+                    const data = await res.json();
+                    if(data && data.rates && data.rates.TWD) { settings.value.exchangeRate = data.rates.TWD.toFixed(2); saveToLocal(); }
+                } catch(e) {}
+            };
+
+            const saveToLocal = () => { localStorage.setItem('TripV7_Data', JSON.stringify({ settings: settings.value, countries: countries.value, expenses: expenses.value, itinerary: itinerary.value, weatherData: weatherData.value })); };
+            
+            const addCountry = () => { const c = prompt("輸入國家 (英文佳)"); if(c){ countries.value.push(c); saveToLocal(); updateMapPath(); }};
+            const moveCountry = (i,d) => { const t=countries.value[i]; countries.value[i]=countries.value[i+d]; countries.value[i+d]=t; saveToLocal(); };
+            const deleteCountry = (i) => { countries.value.splice(i,1); saveToLocal(); };
+
+            onMounted(() => {
+                document.getElementById('loading').style.display = 'none';
+                const saved = localStorage.getItem('TripV7_Data');
+                if(saved) {
+                    const d = JSON.parse(saved);
+                    if(d.settings) settings.value = d.settings;
+                    if(d.countries) countries.value = d.countries;
+                    if(d.expenses) expenses.value = d.expenses;
+                    if(d.itinerary) itinerary.value = d.itinerary;
+                    if(d.weatherData) weatherData.value = d.weatherData;
+                }
+                if(dateRange.value.length) selectedDate.value = dateRange.value[0].dateStr;
+                fetchExchangeRate();
+            });
+            
+            watch(countries, () => { if(currentTab.value === 'country') updateMapPath(); }, { deep: true });
+            watch(() => currentWeather.value.temp, () => saveToLocal());
+
+            return {
+                currentTab, showExpenseModal, showItineraryModal, showSettings, isMapLoading,
+                settings, countries, expenses, sortedItinerary, dateRange, selectedDate,
+                newExpense, editingItem, totalExpenseTWD, currentWeather,
+                switchTab, toggleWeatherIcon, formatDate, getCategoryIcon, getCategoryColor,
+                openExpenseModal, saveExpense, removeExpense,
+                openItineraryModal, saveItinerary, deleteItinerary, editItem,
+                addCountry, moveCountry, deleteCountry, fetchExchangeRate, saveToLocal
+            };
+        }
+    }).mount('#app');
+</script>
+
+</body>
+</html>
